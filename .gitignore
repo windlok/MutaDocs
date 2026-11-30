@@ -1,0 +1,22 @@
+# Build artifacts
+target/
+dist/
+*.zip
+*.tar.gz
+*.exe
+
+# Fuzz artifacts
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/
+
+# Test/corpus outputs
+build_output.txt
+test_output.txt
+fuzz-*.log
+*.png
+
+# Temp / local
+*.tmp
+.env
+# Keep .cargo/audit.toml (tracked)

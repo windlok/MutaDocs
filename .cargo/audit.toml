@@ -1,0 +1,15 @@
+[advisories]
+ignore = [
+    # RUSTSEC-2023-0071 — rsa Marvin Attack (timing sidechannel).
+    # Etki: yalnızca RSA özel anahtarıyla imzalama/şifre çözme yapan yollarda
+    # (sign_document) potansiyel zamanlama sızıntısı. PDF imza doğrulama
+    # (açık anahtar) etkilenmez. Azaltma: imzalama yalnızca güvenilir
+    # ortamda (HSM/yerel) yapılmalı; ağ üzerinden imzalama servisi sunulmaz.
+    # Planlanan düzeltme: cms 0.3 kararlı sürüm ve rsa 0.10 geçişi.
+    "RUSTSEC-2023-0071",
+    # RUSTSEC-2026-0387 — crypto-bigint sabit-zamanlı işlem varyansları.
+    # rsa 0.9 / p256 0.13 bağımlılığı; yukarıdaki yükseltme ile birlikte
+    # giderilecek. Aynı azaltma ve plan geçerli.
+    "RUSTSEC-2026-0387",
+]
+informational_warnings = ["unmaintained", "unsound", "yanked"]

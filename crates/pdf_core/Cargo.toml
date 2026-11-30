@@ -1,0 +1,87 @@
+[package]
+name = "pdf_core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Independent PDF engine core: binary parser, object model, xref resolution"
+publish = false
+
+[dependencies]
+thiserror.workspace = true
+# Saf Rust ICC/CMM (lcms2 ile sayısal uyum); renk yönetimi için.
+tintbox = "0.5"
+# Paralel render için (native).
+rayon = { version = "1", optional = true }
+
+# Stream filter / decompression (PDF 1.7, Bölüm 7.4.2)
+flate2 = "1"
+# Yedek deflate çözücü (flate2'nin başarısız olduğu durumlar için).
+miniz_oxide = "0.9"
+
+# Görüntü kod çözücüleri (DCTDecode, JPXDecode, JBIG2Decode)
+jpeg-decoder = "0.3"
+# JBIG2 (JBIG2Decode) — saf Rust, bellek güvenli çözücü.
+pdfluent-jbig2 = "0.3"
+
+# Standard güvenlik işleyicisi (PDF 1.7, Bölüm 7.6) — kripto primitifleri
+md-5 = "0.10"
+sha2 = "0.10"
+sha3 = "0.10"
+aes = "0.8"
+cbc = "0.1"
+cipher = "0.4"
+
+# Dijital imza doğrulama (ISO 32000-1, Bölüm 12.8) — CMS/PKCS#7
+cms = { version = "0.2", features = ["builder"] }
+const-oid = "0.9"
+der = "0.7"
+x509-parser = "0.16"
+x509-cert = "0.2"
+rsa = { version = "0.9", features = ["sha2", "sha1"] }
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+ecdsa = { version = "0.16", features = ["pem"] }
+sha1 = "0.10"
+
+# R5/R6 şifreli yazımda tuz/IV üretimi için rastgelelik.
+rand = "0.8"
+
+# JPEG 2000 (JPXDecode) — native'de C tabanlı OpenJPEG, wasm'de saf Rust
+# `openjp2` arkası kullanılır (bkz. target bölümleri).
+
+[features]
+default = []
+wasm = ["wasm-bindgen", "js-sys", "web-sys"]
+parallel = ["rayon"]
+
+# Hedefe özgü bağımlılıklar en sonda tanımlanmalıdır (TOML tablo sırası).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+jpeg2k = { version = "0.10", default-features = false, features = ["openjpeg-sys"] }
+
+# wasm32 hedefinde kriptografi bağımlılıkları (elliptic-curve -> rand_core)
+# getrandom kullanır; tarayıcı ortamı için "js" özelliği etkinleştirilir.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
+# Saf Rust JPEG 2000 çözücü: wasm hedefinde C derleyicisi gerekmez.
+openjp2 = { version = "0.7", default-features = false, features = ["image"] }
+wasm-bindgen = { version = "0.2", optional = true }
+js-sys = { version = "0.3", optional = true }
+web-sys = { version = "0.3", optional = true, features = [
+    "WebGl2RenderingContext",
+    "WebGlProgram",
+    "WebGlShader",
+    "WebGlBuffer",
+    "WebGlTexture",
+    "WebGlUniformLocation",
+    "Document",
+    "Window",
+    "HtmlCanvasElement",
+] }
+
+[dev-dependencies]
+criterion = "0.5"
+png = "0.17"
+
+[[bench]]
+name = "pdf_bench"
+harness = false
