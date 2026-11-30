@@ -457,7 +457,8 @@ impl Document {
                 continue;
             }
             let program = self.load_font_program(&font_dict)?;
-            engine.register_font_from_dict(name.clone(), font_dict, program.as_deref())?;
+            // Tek bir fontun yüklenememesi tüm sayfayı bozmasın: atla.
+            let _ = engine.register_font_from_dict(name.clone(), font_dict, program.as_deref());
         }
         Ok(engine)
     }

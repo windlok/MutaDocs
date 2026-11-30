@@ -155,9 +155,12 @@ impl FontEngine {
     ) -> Result<FontData> {
         match subtype {
             FontSubtype::TrueType => {
-                let program = program.ok_or_else(|| {
-                    Error::InvalidXref("TrueType font için font programı eksik".into())
-                })?;
+                let Some(program) = program else {
+                    // Gömülü font programı yok (sistem fontuna bağımlı): sözlük
+                    // fallback'i kullan; render en azından genişlik bilgisiyle
+                    // çalışır ve panik üretmez.
+                    return Ok(FontData::Dictionary(dict));
+                };
                 let ttf = TrueTypeFont::parse(program)?;
                 Ok(FontData::TrueType(ttf))
             }

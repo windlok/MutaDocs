@@ -686,6 +686,12 @@ pub fn text_geometry(run: &TextRun, fallback_color: Color) -> Geometry {
             }
             continue;
         }
+        // Konturu olmayan karakterlerde (gömülü programı olmayan fontlar)
+        // quad çizimi "nokta" çöpü üretir; geçerli genişlik yoksa atla.
+        let has_width = ch.width > 0.0 || ch.advance.abs() > 0.0;
+        if !has_width {
+            continue;
+        }
         let cx = ch.x;
         let cy = ch.y;
         let width = if ch.width > 0.0 {
