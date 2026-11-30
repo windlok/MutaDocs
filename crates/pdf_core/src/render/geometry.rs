@@ -712,16 +712,17 @@ pub fn text_geometry(run: &TextRun, fallback_color: Color) -> Geometry {
         vertices.extend_from_slice(&quad);
     }
 
-    if has_outline {
-        Geometry::FillTriangles {
-            vertices,
+    if !has_outline {
+        // Gömülü programı olmayan (sistem) fontlar için kontur yoktur;
+        // quad fallback'i "nokta/blok" çöpü üretir, bu yüzden hiç çizme.
+        return Geometry::FillTriangles {
+            vertices: Vec::new(),
             color: fallback_color,
-        }
-    } else {
-        Geometry::TextQuads {
-            vertices,
-            color: fallback_color,
-        }
+        };
+    }
+    Geometry::FillTriangles {
+        vertices,
+        color: fallback_color,
     }
 }
 
@@ -933,10 +934,10 @@ mod tests {
         };
         let geo = text_geometry(&run, Color::black());
         match &geo {
-            Geometry::TextQuads { vertices, .. } => {
-                assert_eq!(vertices.len(), 12); // 2 char × 2 triangles
+            Geometry::FillTriangles { vertices, .. } => {
+                assert!(vertices.is_empty()); // kontursuz metin çizilmez
             }
-            _ => panic!("TextQuads bekleniyordu"),
+            _ => panic!("FillTriangles (boş) bekleniyordu"),
         }
     }
 
