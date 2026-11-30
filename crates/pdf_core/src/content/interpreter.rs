@@ -1,4 +1,4 @@
-//! İçerik akışı yorumlayıcı.
+﻿//! İçerik akışı yorumlayıcı.
 //!
 //! Bu modül bir PDF içerik akışını (content stream) cihaz bağımsız
 //! **görüntüleme listesi** (display list) içine çevirir. Yorumlayıcı ISO
@@ -1196,8 +1196,14 @@ impl<'a> ContentInterpreter<'a> {
         let stroke_color = self.stack.current().stroke_color.clone();
         let font_name = text.font_name.clone();
         let provider = self.font_provider;
-        for &byte in bytes {
-            let code = byte as u32;
+        let multibyte = provider.is_some_and(|p| p.is_multibyte(&font_name));
+        let mut i = 0;
+        while i < bytes.len() {
+            let (code, consumed) = if multibyte && i + 1 < bytes.len() {
+                (((bytes[i] as u32) << 8) | bytes[i + 1] as u32, 2)
+            } else {
+                (bytes[i] as u32, 1)
+            };
             let width = provider
                 .and_then(|p| p.char_width(&font_name, code))
                 .unwrap_or_else(default_width_1000);
@@ -1213,6 +1219,7 @@ impl<'a> ContentInterpreter<'a> {
                 fill_color.clone(),
                 stroke_color.clone(),
             );
+            i += consumed;
         }
         self.text = Some(text);
     }

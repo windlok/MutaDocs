@@ -106,7 +106,7 @@ impl TextRenderingMode {
 }
 
 /// Metin durumu (`Tc Tw Tz TL Tf Tr Ts` operatörleri).
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TextState {
     /// Harf boşluğu (`Tc`), yatay birim cinsinden.
     pub char_spacing: f64,
@@ -131,6 +131,31 @@ pub struct TextState {
 
     /// Metin dikey kayması (`Ts`).
     pub rise: f64,
+}
+
+impl Default for TextState {
+    fn default() -> Self {
+        Self {
+            // PDF 32000-1: yatay ölçek varsayılanı %100'tür (Tz).
+            horizontal_scale: 100.0,
+            ..Self::empty()
+        }
+    }
+}
+
+impl TextState {
+    fn empty() -> Self {
+        Self {
+            char_spacing: 0.0,
+            word_spacing: 0.0,
+            horizontal_scale: 100.0,
+            leading: 0.0,
+            font_name: None,
+            font_size: 0.0,
+            rendering_mode: TextRenderingMode::Fill,
+            rise: 0.0,
+        }
+    }
 }
 
 impl TextState {
@@ -240,6 +265,11 @@ pub trait FontProvider {
     ///
     /// `None` ise çağıran taraf varsayılan genişliği kullanır.
     fn char_width(&self, font_name: &str, code: u32) -> Option<f64>;
+
+    /// Font çok baytlı kodlama (örn. Type0/Identity-H) kullanıyor mu?
+    fn is_multibyte(&self, _font_name: &str) -> bool {
+        false
+    }
 
     /// Karakter glyph'inin normalize edilmiş path konturlarını döndürür.
     fn glyph_path(

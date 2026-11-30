@@ -1,4 +1,4 @@
-//! Yazı tipi motoru.
+﻿//! Yazı tipi motoru.
 //!
 //! Bu modül, PDF belgelerindeki fontları birleştirip `FontProvider`
 //! arayüzünü uygular. İçerik akışı yorumlayıcısı bu motor aracılığıyla
@@ -25,6 +25,8 @@ use std::collections::BTreeMap;
 pub enum FontData {
     Type1(Type1Font),
     TrueType(TrueTypeFont),
+    /// CIDFontType2: kod doğrudan glyph kimliğidir (Identity-H).
+    TrueTypeCid(TrueTypeFont),
     /// CFF / Type 2 charstring tabanlı font.
     Cff(CffFont),
     /// Type 3 font — glifler içerik akışı olarak tanımlanır.
@@ -45,6 +47,11 @@ impl FontEngine {
     /// Boş bir motor oluşturur.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// ToUnicode eşlemesini kayıtlı bir font için ayarlar.
+    pub fn set_to_unicode(&mut self, name: impl Into<String>, cmap: crate::font::CMap) {
+        self.to_unicode.insert(name.into(), cmap);
     }
 
     /// Bir fontu kaynak adıyla kaydeder.
@@ -101,6 +108,10 @@ impl FontEngine {
     pub fn char_width_1000(&self, font_name: &str, code: u32) -> Option<f64> {
         let font = self.fonts.get(font_name)?;
         match font {
+            FontData::TrueTypeCid(font) => {
+                let gid = u16::try_from(code).ok()?;
+                font.advance_width(gid).map(|w| w as f64 * 1000.0 / font.units_per_em.max(1) as f64)
+            }
             FontData::TrueType(ttf) => {
                 let glyph = ttf.char_to_glyph(code)?;
                 let advance = ttf.advance_width(glyph)?;
@@ -213,6 +224,13 @@ impl FontProvider for FontEngine {
         self.char_width_1000(font_name, code)
     }
 
+    fn is_multibyte(&self, font_name: &str) -> bool {
+        matches!(
+            self.fonts.get(font_name),
+            Some(FontData::Type0(_) | FontData::TrueTypeCid(_))
+        )
+    }
+
     fn glyph_path(
         &self,
         font_name: &str,
@@ -220,6 +238,16 @@ impl FontProvider for FontEngine {
     ) -> Option<Vec<Vec<crate::content::path::PathSegment>>> {
         match self.fonts.get(font_name)? {
             FontData::TrueType(font) => font.glyph_path(font.char_to_glyph(code)?),
+            FontData::TrueTypeCid(font) => {
+                // Önce ToUnicode → Unicode → font cmap yoluyla glyph bul.
+                if let Some(unicode) = self.char_to_unicode(font_name, code) {
+                    if let Some(path) = font.glyph_path(font.char_to_glyph(unicode)?) {
+                        return Some(path);
+                    }
+                }
+                let gid = u16::try_from(code).ok()?;
+                font.glyph_path(gid)
+            }
             FontData::Cff(font) => {
                 // CFF'te GID, karakter kodunun charset karşılığıdır.
                 let gid = u16::try_from(code).ok()?;

@@ -809,7 +809,9 @@ fn content_color(color: crate::content::color::Color, _fallback: Color) -> Color
 }
 
 fn scale_text_segment(segment: &PathSegment, x: f64, y: f64, scale: f64) -> PathSegment {
-    let point = |px: f64, py: f64| (x + px * scale, y + py * scale);
+    // TrueType glifleri yukarı yönlü Y eksenindedir; raster aşağı yönlü
+    // olduğundan Y'yi çeviriyoruz.
+    let point = |px: f64, py: f64| (x + px * scale, y - py * scale);
     match *segment {
         PathSegment::MoveTo { x: px, y: py } => {
             let (x, y) = point(px, py);

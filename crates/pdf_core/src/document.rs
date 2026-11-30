@@ -1,4 +1,4 @@
-//! Belge düzeyi erişim: yükleme, nesne çözümleme, katalog ve sayfalar.
+﻿//! Belge düzeyi erişim: yükleme, nesne çözümleme, katalog ve sayfalar.
 //!
 //! [`Document`], bir PDF dosyasının tam bayt içeriğini ve çözümlenmiş xref
 //! tablosunu tutar. Dolaylı nesneler istek üzerine çözümlenir ve sonuçlar
@@ -462,6 +462,20 @@ impl Document {
                 }
             }
             let font_dict = FontDict::parse(&font_dict_map)?;
+            // Type 0 (CID) fontlar: alt CIDFont'un gömülü TrueType programını
+            // yükleyip aynı adla kaydet; böylece glyph konturları çizilebilir.
+            if font_dict.subtype == FontSubtype::Type0 {
+                if let Some(program) = self.load_type0_descendant_program(dict)? {
+                    if crate::font::TrueTypeFont::parse(&program).is_ok() {
+                        let ttf = crate::font::TrueTypeFont::parse(&program).unwrap();
+                        engine.register_font(name.clone(), FontData::TrueTypeCid(ttf));
+                        if let Some(tu) = font_dict.to_unicode.clone() {
+                            engine.set_to_unicode(name.clone(), tu);
+                        }
+                        continue;
+                    }
+                }
+            }
             // Type 3 fontlar: glif akışları ve kendi kaynakları çözülür.
             if font_dict.subtype == FontSubtype::Type3 {
                 let type3 = self.build_type3_font(dict)?;
@@ -529,6 +543,43 @@ impl Document {
         if let Some(base) = dict.base_font.as_ref() {
             if let Some(data) = Self::load_system_font(base) {
                 return Ok(Some(data));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Type 0 fontun CIDFont altındaki gömülü TrueType programını yükler.
+    fn load_type0_descendant_program(
+        &mut self,
+        dict: &BTreeMap<String, PdfObject>,
+    ) -> Result<Option<Vec<u8>>> {
+        let Some(kids) = dict.get("DescendantFonts").cloned() else {
+            return Ok(None);
+        };
+        let kids = self.resolve(&kids)?;
+        let Some(array) = kids.as_array() else {
+            return Ok(None);
+        };
+        for kid in array {
+            let kid = self.resolve(kid)?;
+            let Some(kid_dict) = kid.as_dict() else {
+                continue;
+            };
+            let mut kid_map = kid_dict.clone();
+            if matches!(
+                kid_map.get("FontDescriptor"),
+                Some(PdfObject::Reference(_, _))
+            ) {
+                if let Some(reference) = kid_map.get("FontDescriptor").cloned() {
+                    if let Ok(desc) = self.resolve(&reference) {
+                        kid_map.insert("FontDescriptor".into(), desc);
+                    }
+                }
+            }
+            if let Ok(fd) = FontDict::parse(&kid_map) {
+                if let Some(program) = self.load_font_program(&fd)? {
+                    return Ok(Some(program));
+                }
             }
         }
         Ok(None)
