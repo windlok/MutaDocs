@@ -313,9 +313,11 @@ impl RenderTarget for SoftwareRasterizer {
             _ => return Ok(()),
         };
 
-        // Görüntü dikdörtgeni: (0,0)-(w,h) → iki üçgen.
-        let w = width as f32;
-        let h = height as f32;
+        // PDF görüntüleri birim kareye (0..1) çizilir; piksel boyutları
+        // yalnızca doku örnekleme için kullanılır. Piksel boyutları köşe
+        // olarak kullanılırsa görüntü CTM ile ekran dışına taşar.
+        let w = 1.0f32;
+        let h = 1.0f32;
         let p = |x: f32, y: f32, u: f32, v: f32| {
             (
                 Vertex {
@@ -736,7 +738,15 @@ mod tests {
             255u8, 0, 0, 255, 0, 255, 0, 255, //
             0, 0, 255, 255, 255, 255, 255, 255,
         ];
-        raster.draw_image(2, 2, &data, &identity()).unwrap();
+        // PDF görüntüleri birim kareye çizilir; 2x2 dokuyu 2x2 rastera
+        // yaymak için 2x ölçek matrisi kullanılır.
+        let scale: crate::render::transform::Mat4 = [
+            2.0, 0.0, 0.0, 0.0, //
+            0.0, 2.0, 0.0, 0.0, //
+            0.0, 0.0, 1.0, 0.0, //
+            0.0, 0.0, 0.0, 1.0,
+        ];
+        raster.draw_image(2, 2, &data, &scale).unwrap();
         let pixels = raster.pixels();
         assert!(
             pixels[0] > 200 && pixels[1] < 64,
