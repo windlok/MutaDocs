@@ -449,6 +449,18 @@ impl Document {
                     }
                 }
             }
+            // `/FontDescriptor` çoğu dosyada dolaylı bir sözlük referansıdır;
+            // çözülmezse font programı (FontFile2/FontFile) bulunamaz.
+            if matches!(
+                font_dict_map.get("FontDescriptor"),
+                Some(PdfObject::Reference(_, _))
+            ) {
+                if let Some(reference) = font_dict_map.get("FontDescriptor").cloned() {
+                    if let Ok(stream) = self.resolve(&reference) {
+                        font_dict_map.insert("FontDescriptor".into(), stream);
+                    }
+                }
+            }
             let font_dict = FontDict::parse(&font_dict_map)?;
             // Type 3 fontlar: glif akışları ve kendi kaynakları çözülür.
             if font_dict.subtype == FontSubtype::Type3 {
@@ -497,28 +509,123 @@ impl Document {
     }
 
     fn load_font_program(&mut self, dict: &FontDict) -> Result<Option<Vec<u8>>> {
-        let Some(descriptor) = dict.font_descriptor.as_ref() else {
-            return Ok(None);
-        };
-        let source = descriptor
-            .font_file2
-            .clone()
-            .or_else(|| descriptor.font_file3.clone())
-            .or_else(|| descriptor.font_file.clone());
-        let Some(source) = source else {
-            return Ok(None);
-        };
-        let resolved = self.resolve(&source)?;
-        match resolved {
-            PdfObject::Stream(stream) => Ok(Some(stream.data)),
-            PdfObject::String(bytes) => Ok(Some(bytes)),
-            _ => Ok(None),
+        // 1. Gömülü font programı varsa onu kullan.
+        if let Some(descriptor) = dict.font_descriptor.as_ref() {
+            let source = descriptor
+                .font_file2
+                .clone()
+                .or_else(|| descriptor.font_file3.clone())
+                .or_else(|| descriptor.font_file.clone());
+            if let Some(source) = source {
+                let resolved = self.resolve(&source)?;
+                match resolved {
+                    PdfObject::Stream(stream) => return Ok(Some(stream.data)),
+                    PdfObject::String(bytes) => return Ok(Some(bytes)),
+                    _ => {}
+                }
+            }
         }
+        // 2. Gömülü program yoksa sistem fontunu dene (metin görünür kalsın).
+        if let Some(base) = dict.base_font.as_ref() {
+            if let Some(data) = Self::load_system_font(base) {
+                return Ok(Some(data));
+            }
+        }
+        Ok(None)
     }
 
-    /// Dosyanın ham bayt içeriğini döndürür.
-    pub fn data(&self) -> &[u8] {
-        &self.data
+    /// Sistem font dizinlerinden base_font adına uygun bir TTF/OTF dosyası
+    /// bulmaya çalışır. Bulunamazsa None döner.
+    fn load_system_font(base_font: &str) -> Option<Vec<u8>> {
+        // Base font adından aday dosya adları üret.
+        let name = base_font
+            .split(',')
+            .next()
+            .unwrap_or(base_font)
+            .trim();
+        // Yaygın son ekleri kaldır.
+        let mut cleaned = name.to_string();
+        for suffix in ["MT", "PSMT", "PS", "Bold", "Italic", "Regular", "Roman"] {
+            cleaned = cleaned.replace(suffix, "");
+        }
+        cleaned = cleaned.trim().to_string();
+        let mut candidates: Vec<String> = Vec::new();
+        let lower = cleaned.to_lowercase();
+        candidates.push(format!("{}.ttf", lower));
+        candidates.push(format!("{}.otf", lower));
+        // Orijinal adla da dene.
+        let orig_lower = name.to_lowercase();
+        candidates.push(format!("{}.ttf", orig_lower));
+        candidates.push(format!("{}.otf", orig_lower));
+        // Yaygın eşlemeler.
+        let mapping: &[(&str, &str)] = &[
+            ("arial", "arial.ttf"),
+            ("timesnewroman", "times.ttf"),
+            ("couriernew", "cour.ttf"),
+            ("calibri", "calibri.ttf"),
+            ("tahoma", "tahoma.ttf"),
+            ("verdana", "verdana.ttf"),
+            ("segoeui", "segoeui.ttf"),
+            ("georgia", "georgia.ttf"),
+            ("trebuchetms", "trebuc.ttf"),
+        ];
+        for (key, file) in mapping {
+            if lower.contains(key) {
+                candidates.push(file.to_string());
+            }
+        }
+
+        // Sistem font dizinleri.
+        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+        #[cfg(target_os = "windows")]
+        {
+            dirs.push(std::path::PathBuf::from(r"C:\Windows\Fonts"));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            dirs.push(std::path::PathBuf::from("/usr/share/fonts"));
+            dirs.push(std::path::PathBuf::from("/usr/local/share/fonts"));
+            if let Some(home) = std::env::var_os("HOME") {
+                dirs.push(std::path::PathBuf::from(home).join(".fonts"));
+                dirs.push(std::path::PathBuf::from(home).join(".local/share/fonts"));
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            dirs.push(std::path::PathBuf::from("/System/Library/Fonts"));
+            dirs.push(std::path::PathBuf::from("/Library/Fonts"));
+            if let Some(home) = std::env::var_os("HOME") {
+                dirs.push(std::path::PathBuf::from(home).join("Library/Fonts"));
+            }
+        }
+
+        for dir in &dirs {
+            for cand in &candidates {
+                let path = dir.join(cand);
+                if path.exists() {
+                    if let Ok(data) = std::fs::read(&path) {
+                        return Some(data);
+                    }
+                }
+            }
+            // Alt dizinleri de tara (Linux).
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        for cand in &candidates {
+                            let p = path.join(cand);
+                            if p.exists() {
+                                if let Ok(data) = std::fs::read(&p) {
+                                    return Some(data);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// Çözümlenmiş xref tablosunu döndürür.
