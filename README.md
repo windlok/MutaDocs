@@ -94,6 +94,16 @@ Windows'ta `cargo-fuzz` nightly toolchain ister. Hazır script:
 
 Hedefler: `fuzz_lexer`, `fuzz_parser`, `fuzz_interpreter`, `fuzz_document`.
 
+## İndirme
+
+Hazır paketler [GitHub Releases](https://github.com/windlok/MutaDocs/releases) sayfasından
+indirilebilir:
+
+- **Windows (x64)**: `MutaDocs-0.1.0-win-x64.zip` (portable) — çıkartıp `MutaDocs.exe` çalıştırın.
+- **Linux (x64)**: `MutaDocs-0.1.0-linux-x64.tar.gz` — çıkartıp `./MutaDocs` çalıştırın.
+
+Kaynak koddan derlemek için `UBUNTU-TEST.md` ve `scripts/ubuntu_setup.sh` dosyalarına bakın.
+
 ## Yasal ve QA
 
 | Belge | İçerik |
