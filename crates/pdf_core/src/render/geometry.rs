@@ -1,4 +1,4 @@
-//! Geometri üretimi: PDF yollarını ve metinleri WebGL vertex arabelleğine çevirir.
+﻿//! Geometri üretimi: PDF yollarını ve metinleri WebGL vertex arabelleğine çevirir.
 //!
 //! Her çizim işlemi (dolgu, anahat, metin) `Vertex` dizisi olarak ifade edilir.
 //! Bu diziler ardından `RenderTarget` tarafından WebGL arabelleğine yüklenip
@@ -302,6 +302,36 @@ fn triangulate_contour(points: &[Pt]) -> Vec<[Pt; 3]> {
 }
 
 /// Anahat yolu için çizgi segmentlerini bir araya getirir.
+/// Glif konturlarını alan büyüklüğüne göre doldurur: en büyük kontur dış
+/// sınır, küçükler iç boşluk (delik) olarak işlenir. Yazı tiplerinde kontur
+/// yönelişleri tutarlı olmadığından genel winding kuralı yerine bu yöntem
+/// kullanılır.
+fn fill_glyph_contours(segments: &[PathSegment], color: Color) -> Geometry {
+    // Her konturu ayrı üçgenleştir, sonra üçgen merkezini tüm konturlara
+    // göre even-odd testine tabi tut. Böylece delikler doğru çıkar, bağımsız
+    // konturlar (i noktası vb.) kaybolmaz.
+    let contours = contours(segments);
+    let mut vertices = Vec::new();
+    for contour in &contours {
+        for triangle in triangulate_contour(contour) {
+            let center = (
+                (triangle[0].0 + triangle[1].0 + triangle[2].0) / 3.0,
+                (triangle[0].1 + triangle[1].1 + triangle[2].1) / 3.0,
+            );
+            let crossings = contours
+                .iter()
+                .filter(|other| point_in_polygon(center, other))
+                .count();
+            if crossings % 2 == 1 {
+                for point in triangle {
+                    vertices.push(vertex(point.0, point.1, &color));
+                }
+            }
+        }
+    }
+    Geometry::FillTriangles { vertices, color }
+}
+
 fn stroke_segments(segments: &[PathSegment]) -> Vec<(Pt, Pt)> {
     let mut out: Vec<(Pt, Pt)> = Vec::new();
     let mut current: Option<Pt> = None;
@@ -393,9 +423,15 @@ pub fn fill_geometry_with_winding(
     let all_contours = contours(path_segments);
     let mut depth = vec![0usize; all_contours.len()];
     for (index, contour) in all_contours.iter().enumerate() {
-        let Some(point) = contour.first().copied() else {
+        if contour.is_empty() {
             continue;
-        };
+        }
+        // En sağdaki nokta dış konturun kenarında, iç konturun (deliğin)
+        // ise dış konturun içinde kalır; ilk noktadan daha güvenilir.
+        let point = *contour
+            .iter()
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap_or(&contour[0]);
         depth[index] = all_contours
             .iter()
             .enumerate()
@@ -419,8 +455,7 @@ pub fn fill_geometry_with_winding(
         };
         if is_hole {
             continue;
-        }
-        let mut merged = contour.clone();
+        }        let mut merged = contour.clone();
         for (hole_index, hole) in all_contours.iter().enumerate() {
             if depth[hole_index] == depth[index] + 1
                 && point_in_polygon(hole[0], contour)
@@ -671,18 +706,21 @@ pub fn text_geometry(run: &TextRun, fallback_color: Color) -> Geometry {
         let color = content_color(ch.color.clone(), fallback_color);
         if let Some(outlines) = &ch.outline {
             has_outline = true;
+            // Tüm konturları TEK geometride birleştir; ayrı ayrı doldurulursa
+            // iç boşluklar (o/a/e delikleri) kapanır.
+            let mut all_segments = Vec::new();
             for outline in outlines {
-                let segments = outline
-                    .iter()
-                    .map(|segment| scale_text_segment(segment, ch.x, ch.y, run.font_size))
-                    .collect::<Vec<_>>();
-                if let Geometry::FillTriangles {
-                    vertices: outline_vertices,
-                    ..
-                } = fill_geometry(&segments, color)
-                {
-                    vertices.extend(outline_vertices);
-                }
+                all_segments.extend(
+                    outline
+                        .iter()
+                        .map(|segment| scale_text_segment(segment, ch.x, ch.y, run.font_size)),
+                );
+            }
+            if let Geometry::FillTriangles {
+                vertices: outline_vertices,
+                ..
+            } = fill_glyph_contours(&all_segments, color) {
+                vertices.extend(outline_vertices);
             }
             continue;
         }

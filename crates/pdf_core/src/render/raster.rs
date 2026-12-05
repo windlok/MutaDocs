@@ -19,7 +19,7 @@ use crate::render::target::RenderTarget;
 use crate::render::transform::Mat4;
 
 /// Örnekleme ızgarası (4×4 = alt piksel başına 16 örnek).
-const SUBPIXEL: u32 = 4;
+const SUBPIXEL: u32 = 8;
 const SAMPLES: u32 = SUBPIXEL * SUBPIXEL;
 
 /// Yazılımsal raster hedefi: RGBA8 piksel tamponu.
